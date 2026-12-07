@@ -1,6 +1,7 @@
 package io.github.abdurazaaqmohammed.ui.editor;
 
 import io.github.abdurazaaqmohammed.privilege.api.PrivilegeManager;
+import io.github.abdurazaaqmohammed.ui.common.util.DeadManWarningDialog;
 
 
 import io.github.abdurazaaqmohammed.util.misc.ErrorUtil;
@@ -1623,13 +1624,9 @@ public class HexEditorActivity extends BaseActivity {
             else finish();
             return;
         }
-        if (PrivilegeManager.Staging.needsWriteConfirm(rootOriginalPath)) {
-            new MaterialAlertDialogBuilder(this)
-                    .setTitle(getString(R.string.editor_write_system))
-                    .setMessage(getString(R.string.editor_write_system_msg, rootOriginalPath))
-                    .setPositiveButton(android.R.string.ok, (d, w) -> saveChangesRoot(onSaved))
-                    .setNegativeButton(android.R.string.cancel, null)
-                    .show();
+        if (DeadManWarningDialog.guardSystemWrite(
+                this, rootOriginalPath, PrivilegeManager.Staging.needsWriteConfirm(rootOriginalPath),
+                () -> saveChangesRoot(onSaved))) {
             return;
         }
         saveChangesRoot(onSaved);

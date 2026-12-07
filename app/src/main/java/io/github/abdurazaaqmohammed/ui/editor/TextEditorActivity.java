@@ -27,6 +27,7 @@ import androidx.annotation.Nullable;
 import io.github.abdurazaaqmohammed.privilege.api.PrivilegeManager;
 import io.github.abdurazaaqmohammed.ui.common.base.BaseActivity;
 import io.github.abdurazaaqmohammed.ui.common.util.DialogUtil;
+import io.github.abdurazaaqmohammed.ui.common.util.DeadManWarningDialog;
 
 import androidx.appcompat.app.AlertDialog;
 import androidx.appcompat.widget.Toolbar;
@@ -1242,14 +1243,10 @@ public class TextEditorActivity extends BaseActivity implements UnifiedEditorFra
         // Root-staged tab: confirm before touching key system paths, then
         // write the staged copy locally and push bytes back via su.
         if (tab.file != null && tab.rootOriginalPath != null) {
-            if (PrivilegeManager.Staging.needsWriteConfirm(tab.rootOriginalPath)) {
-                String target = tab.rootOriginalPath;
-                new MaterialAlertDialogBuilder(this)
-                        .setTitle(getString(R.string.editor_write_system))
-                        .setMessage(getString(R.string.editor_write_system_msg, target))
-                        .setPositiveButton(android.R.string.ok, (d, w) -> saveTabTextRoot(tab, text, onDone))
-                        .setNegativeButton(android.R.string.cancel, null)
-                        .show();
+            String target = tab.rootOriginalPath;
+            if (DeadManWarningDialog.guardSystemWrite(
+                    this, target, PrivilegeManager.Staging.needsWriteConfirm(target),
+                    () -> saveTabTextRoot(tab, text, onDone))) {
                 return;
             }
             saveTabTextRoot(tab, text, onDone);

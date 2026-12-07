@@ -11,7 +11,9 @@ import java.io.BufferedOutputStream;
 import java.io.File;
 import java.io.FileOutputStream;
 import java.nio.charset.StandardCharsets;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Set;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipOutputStream;
 
@@ -20,9 +22,6 @@ import io.github.abdurazaaqmohammed.ui.main.MainActivity;
 import io.github.abdurazaaqmohammed.util.io.FileUtils;
 import io.github.abdurazaaqmohammed.util.io.ProgressManager;
 import io.github.abdurazaaqmohammed.util.misc.ErrorUtil;
-import jadx.api.JadxArgs;
-import jadx.api.JadxDecompiler;
-import jadx.api.JavaClass;
 import io.github.abdurazaaqmohammed.util.misc.AppExecutors;
 
 public final class JadxDecompileHelper {
@@ -66,92 +65,69 @@ public final class JadxDecompileHelper {
         if (dexFiles == null || dexFiles.isEmpty() || target == null) return;
         ProgressManager pm = (activity instanceof AppCompatActivity) ? new ProgressManager((AppCompatActivity) activity, true) : null;
         if (pm != null) {
+            pm.setControllable(true);
             pm.show();
             pm.setText(activity.getString(R.string.decompiling));
         }
 
         AppExecutors.io().execute(() -> {
-            JadxArgs args = new JadxArgs();
-            args.setInputFiles(dexFiles);
-            args.setSkipResources(true);
-            args.setShowInconsistentCode(true);
-            args.setThreadsCount(Math.max(1, Runtime.getRuntime().availableProcessors()));
-            JadxDecompiler decompiler = new JadxDecompiler(args);
             try {
-                decompiler.load();
-                List<JavaClass> classes = decompiler.getClasses();
-                int total = classes.size();
-                if (total == 0) {
-                    AppExecutors.runOnUiIfAlive(activity, () -> {
-                        pm.dismiss();
-                        Toast.makeText(activity, "No classes found", Toast.LENGTH_SHORT).show();
-                    });
-                    return;
-                }
-
+                JadxDecompilerEngine.CancellationFlag cancelled = () -> pm != null && pm.isCancelling();
+                JadxDecompilerEngine.DecompileResult result;
                 if (asZip) {
                     File parent = target.getParentFile();
                     if (parent != null && !parent.exists()) parent.mkdirs();
+                    Set<String> addedEntries = new HashSet<>();
                     try (ZipOutputStream zos = new ZipOutputStream(new BufferedOutputStream(new FileOutputStream(target), 131072))) {
                         ZipEntry man = new ZipEntry("META-INF/MANIFEST.MF");
                         zos.putNextEntry(man);
                         zos.write("Manifest-Version: 1.0\nCreated-By: MP Manager (JADX)\n".getBytes(StandardCharsets.UTF_8));
                         zos.closeEntry();
 
-                        java.util.Set<String> addedEntries = new java.util.HashSet<>();
-                        for (int i = 0; i < total; i++) {
-                            JavaClass cls = classes.get(i);
-                            String name = cls.getFullName();
-                            if (name == null || name.isEmpty()) continue;
-                            String entryName = name.replace('.', '/') + ".java";
-                            if (!addedEntries.add(entryName)) continue;
-                            try {
-                                cls.decompile();
-                            } catch (Exception ignored) {}
-                            String code = cls.getCode();
-                            if (code != null) {
+                        result = JadxDecompilerEngine.decompileAll(dexFiles, (entryName, code, completed, total) -> {
+                            if (addedEntries.add(entryName)) {
                                 ZipEntry ze = new ZipEntry(entryName);
                                 zos.putNextEntry(ze);
                                 zos.write(code.getBytes(StandardCharsets.UTF_8));
                                 zos.closeEntry();
                             }
-                            try {
-                                cls.unload();
-                            } catch (Exception ignored) {}
-
-                            final int progress = i + 1;
-                            if (progress % 15 == 0 || progress == total) {
-                                pm.setProgress(progress, total);
+                            if (pm != null && (completed % 15 == 0 || completed == total)) {
+                                pm.setProgress(completed, total);
                             }
-                        }
+                        }, cancelled);
+                    }
+                    if (result.cancelled || result.totalClasses == 0) {
+                        //noinspection ResultOfMethodCallIgnored
+                        target.delete();
                     }
                 } else {
-                    target.mkdirs();
-                    for (int i = 0; i < total; i++) {
-                        JavaClass cls = classes.get(i);
-                        String name = cls.getFullName();
-                        if (name == null || name.isEmpty()) continue;
-                        try {
-                            cls.decompile();
-                        } catch (Exception ignored) {}
-                        String code = cls.getCode();
-                        if (code != null) {
-                            File javaFile = new File(target, name.replace('.', '/') + ".java");
-                            File parent = javaFile.getParentFile();
-                            if (parent != null && !parent.exists()) parent.mkdirs();
-                            try (FileOutputStream fos = new FileOutputStream(javaFile)) {
-                                fos.write(code.getBytes(StandardCharsets.UTF_8));
-                            }
+                    if (!target.exists()) target.mkdirs();
+                    result = JadxDecompilerEngine.decompileAll(dexFiles, (entryName, code, completed, total) -> {
+                        File javaFile = JadxDecompilerEngine.resolveSafeChild(target, entryName);
+                        File parent = javaFile.getParentFile();
+                        if (parent != null && !parent.exists()) parent.mkdirs();
+                        try (FileOutputStream fos = new FileOutputStream(javaFile)) {
+                            fos.write(code.getBytes(StandardCharsets.UTF_8));
                         }
-                        try {
-                            cls.unload();
-                        } catch (Exception ignored) {}
+                        if (pm != null && (completed % 15 == 0 || completed == total)) {
+                            pm.setProgress(completed, total);
+                        }
+                    }, cancelled);
+                }
 
-                        final int progress = i + 1;
-                        if (pm != null && (progress % 15 == 0 || progress == total)) {
-                            pm.setProgress(progress, total);
-                        }
-                    }
+                if (result.cancelled) {
+                    AppExecutors.runOnUiIfAlive(activity, () -> {
+                        if (pm != null) pm.dismiss();
+                        Toast.makeText(activity, R.string.cancelled, Toast.LENGTH_SHORT).show();
+                    });
+                    return;
+                }
+                if (result.totalClasses == 0) {
+                    AppExecutors.runOnUiIfAlive(activity, () -> {
+                        if (pm != null) pm.dismiss();
+                        Toast.makeText(activity, R.string.dex_browser_no_classes, Toast.LENGTH_SHORT).show();
+                    });
+                    return;
                 }
 
                 AppExecutors.runOnUiIfAlive(activity, () -> {
@@ -161,15 +137,15 @@ public final class JadxDecompileHelper {
                         ((MainActivity) activity).refreshPane(true);
                     }
                 });
-            } catch (Exception e) {
+            } catch (Exception | LinkageError e) {
+                if (asZip && target.exists()) {
+                    //noinspection ResultOfMethodCallIgnored
+                    target.delete();
+                }
                 AppExecutors.runOnUiIfAlive(activity, () -> {
                     if (pm != null) pm.dismiss();
                     new ErrorUtil(activity).showError(e);
                 });
-            } finally {
-                try {
-                    decompiler.close();
-                } catch (Exception ignored) {}
             }
         });
     }

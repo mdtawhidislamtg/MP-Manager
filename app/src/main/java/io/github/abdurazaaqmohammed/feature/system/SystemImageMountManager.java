@@ -6,6 +6,7 @@ import com.google.android.material.dialog.MaterialAlertDialogBuilder;
 
 import java.io.File;
 import java.security.MessageDigest;
+import java.util.Collections;
 import java.util.Locale;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
@@ -14,8 +15,10 @@ import io.github.abdurazaaqmohammed.ui.main.MainActivity;
 import io.github.abdurazaaqmohammed.MPManager.R;
 import io.github.abdurazaaqmohammed.feature.files.FileOpener;
 import io.github.abdurazaaqmohammed.util.io.ProgressManager;
+import io.github.abdurazaaqmohammed.privilege.api.DeadManProtectionManager;
 import io.github.abdurazaaqmohammed.privilege.api.PrivilegeManager;
 import io.github.abdurazaaqmohammed.privilege.api.ShellSession;
+import io.github.abdurazaaqmohammed.ui.common.util.DeadManWarningDialog;
 import io.github.abdurazaaqmohammed.util.text.ShellQuote;
 import io.github.codehasan.colorpicker.extensions.Extensions;
 import io.github.abdurazaaqmohammed.util.misc.AppExecutors;
@@ -95,6 +98,23 @@ public final class SystemImageMountManager {
             return;
         }
 
+        String absPath = imageFile.getAbsolutePath();
+        if (DeadManProtectionManager.isEnabled(context)
+                && (absPath.startsWith("/dev/block/") || DeadManProtectionManager.isProtectedPath(absPath))) {
+            DeadManWarningDialog.confirmFileOp(context,
+                    DeadManProtectionManager.OperationType.MOUNT_SYSTEM,
+                    Collections.singletonList(absPath),
+                    true,
+                    () -> performOpenFilesystemImage(context, imageFile, id, pane1));
+            return;
+        }
+        performOpenFilesystemImage(context, imageFile, id, pane1);
+    }
+
+    private static void performOpenFilesystemImage(MainActivity context,
+                                                   File imageFile,
+                                                   SystemImageEngine.ImageIdentity id,
+                                                   boolean pane1) {
         ProgressManager pm = new ProgressManager(context, true);
         pm.setText(context.getString(R.string.mounting_image, imageFile.getName()));
         pm.show();

@@ -3,6 +3,7 @@ package io.github.abdurazaaqmohammed.feature.system.shell;
 
 import io.github.codehasan.colorpicker.extensions.Extensions;
 import io.github.abdurazaaqmohammed.privilege.api.ShellSession;
+import io.github.abdurazaaqmohammed.ui.common.util.DeadManWarningDialog;
 
 import android.content.ClipData;
 import android.content.ClipboardManager;
@@ -609,13 +610,29 @@ public class CommandShellActivity extends BaseActivity {
         }
         commandsRv.setVisibility(View.GONE);
         suggestionAdapter.setItems(Collections.emptyList());
+
+        final String nativeCmd = translateToDeviceShell(cmd);
+        boolean elevatedMode = intentRunAsRoot != null
+                ? intentRunAsRoot
+                : (PrivilegeManager.Root.isRootMode(this)
+                        || PrivilegeManager.Root.isRootAvailable(this)
+                        || PrivilegeManager.Root.isShizukuMode(this)
+                        || PrivilegeManager.shizuku().isAvailable());
+
+        DeadManWarningDialog.confirmCommand(this, nativeCmd, elevatedMode,
+                () -> launchCommandAfterGuard(cmd, nativeCmd));
+    }
+
+    private void launchCommandAfterGuard(String cmd, String nativeCmd) {
+        if (isProcessRunning) {
+            return;
+        }
         if (!historyList.contains(cmd)) {
             historyList.add(cmd);
             saveHistory();
         }
         updateQuickButtonsState();
 
-        final String nativeCmd = translateToDeviceShell(cmd);
         appendOutputLine("$ " + cmd);
         if (!nativeCmd.equals(cmd)) {
             appendOutputLine("[Auto-translated] > " + nativeCmd);

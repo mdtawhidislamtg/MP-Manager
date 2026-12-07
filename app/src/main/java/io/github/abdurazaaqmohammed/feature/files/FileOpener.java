@@ -14,6 +14,7 @@ import io.github.abdurazaaqmohammed.feature.apk.ApkIconHelper;
 import io.github.abdurazaaqmohammed.util.misc.ColorUtil;
 import io.github.abdurazaaqmohammed.ui.common.ArchivePasswordPrompt;
 import io.github.abdurazaaqmohammed.ui.common.util.DialogUtil;
+import io.github.abdurazaaqmohammed.ui.common.util.DeadManWarningDialog;
 import io.github.abdurazaaqmohammed.util.io.TransferCancelledException;
 import io.github.abdurazaaqmohammed.util.misc.ErrorUtil;
 import io.github.abdurazaaqmohammed.util.misc.PackageMetaCache;
@@ -1657,10 +1658,24 @@ public class FileOpener {
                 .setNegativeButton(R.string.edit, (dialog, which) ->
                         openTextEditorWithOriginal(readable, original))
                 .setPositiveButton(R.string.command_shell, (dialog, which) -> {
-                    Intent intent = new Intent(context, CommandShellActivity.class);
-                    intent.putExtra("script_path", readable.getAbsolutePath());
-                    intent.putExtra("run_as_root", runAsRootBox != null && runAsRootBox.isChecked());
-                    context.startActivity(intent);
+                    boolean runAsRoot = runAsRootBox != null && runAsRootBox.isChecked();
+                    Runnable launch = () -> {
+                        Intent intent = new Intent(context, CommandShellActivity.class);
+                        intent.putExtra("script_path", readable.getAbsolutePath());
+                        intent.putExtra("run_as_root", runAsRoot);
+                        context.startActivity(intent);
+                    };
+                    AppExecutors.io().execute(() -> {
+                        String cmdAudit = "sh " + readable.getAbsolutePath();
+                        try {
+                            if (readable.isFile() && readable.length() > 0 && readable.length() <= 262144L) {
+                                cmdAudit = new String(java.nio.file.Files.readAllBytes(readable.toPath()),
+                                        java.nio.charset.StandardCharsets.UTF_8);
+                            }
+                        } catch (Exception ignored) {
+                        }
+                        DeadManWarningDialog.confirmCommand(context, cmdAudit, runAsRoot, launch);
+                    });
                 })
                 .create());
     }
