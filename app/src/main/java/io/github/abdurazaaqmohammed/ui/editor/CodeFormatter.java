@@ -33,6 +33,9 @@ public final class CodeFormatter {
         if (isSmali(fileName, scope)) {
             return SmaliIndentFormatter.format(input);
         }
+        if (isHtml(fileName, scope)) {
+            return formatHtml(input, indent);
+        }
         if (isJson(input, fileName, scope)) {
             return formatJson(input, indent);
         }
@@ -56,6 +59,9 @@ public final class CodeFormatter {
     public static String compress(CharSequence text, String fileName, String scope) throws Exception {
         if (text == null || text.length() == 0) return "";
         String input = text.toString();
+        if (isCss(fileName, scope)) {
+            return compressCss(input);
+        }
         if (isJson(input, fileName, scope)) {
             return compressJson(input);
         }
@@ -68,10 +74,30 @@ public final class CodeFormatter {
     public static boolean isJson(CharSequence text, String fileName, String scope) {
         if (fileName != null && fileName.toLowerCase(Locale.ROOT).endsWith(".json")) return true;
         if (scope != null && scope.contains("json")) return true;
+        if (isBraceLanguage(fileName, scope) || isCss(fileName, scope)) return false;
         if (text == null) return false;
         String trimmed = text.toString().trim();
         return (trimmed.startsWith("{") && trimmed.endsWith("}"))
                 || (trimmed.startsWith("[") && trimmed.endsWith("]"));
+    }
+
+    /** True for HTML documents, which get void-element and raw-text handling. */
+    public static boolean isHtml(String fileName, String scope) {
+        if (fileName != null) {
+            String n = fileName.toLowerCase(Locale.ROOT);
+            if (n.endsWith(".html") || n.endsWith(".htm")) return true;
+        }
+        return scope != null && (scope.contains("html") || "text.html".equals(scope));
+    }
+
+    /** True for stylesheets, which have a safe whitespace/comment minifier. */
+    public static boolean isCss(String fileName, String scope) {
+        if (fileName != null) {
+            String n = fileName.toLowerCase(Locale.ROOT);
+            if (n.endsWith(".css") || n.endsWith(".scss") || n.endsWith(".less")) return true;
+        }
+        return scope != null
+                && (scope.contains("css") || scope.contains("scss") || scope.contains("less"));
     }
 
     public static boolean isXml(CharSequence text, String fileName, String scope) {
@@ -252,6 +278,27 @@ public final class CodeFormatter {
     }
 
     public static String formatXml(String xml, String indent) {
+        return formatMarkup(xml, indent, false);
+    }
+
+    /**
+     * Formats HTML: void elements ({@code <br>}, {@code <img>} ...) do not open a
+     * depth level, and the contents of {@code script}, {@code style},
+     * {@code textarea} and {@code pre} are emitted verbatim so that code and
+     * preformatted text inside them is never re-indented.
+     */
+    public static String formatHtml(String html, String indent) {
+        return formatMarkup(html, indent, true);
+    }
+
+    private static final java.util.Set<String> HTML_VOID_ELEMENTS = new java.util.HashSet<>(java.util.Arrays.asList(
+            "area", "base", "br", "col", "embed", "hr", "img", "input",
+            "link", "meta", "param", "source", "track", "wbr"));
+
+    private static final java.util.Set<String> HTML_RAW_TEXT_ELEMENTS = new java.util.HashSet<>(java.util.Arrays.asList(
+            "script", "style", "textarea", "pre"));
+
+    private static String formatMarkup(String xml, String indent, boolean html) {
         if (xml == null || xml.isEmpty()) return xml;
         String ind = indent != null ? indent : "  ";
         StringBuilder out = new StringBuilder(xml.length() + 1024);
@@ -284,6 +331,26 @@ public final class CodeFormatter {
                     appendIndent(out, ind, depth);
                     out.append(tag).append('\n');
                 } else if (tag.endsWith("/>")) {
+                    appendIndent(out, ind, depth);
+                    out.append(tag).append('\n');
+                } else if (html && HTML_RAW_TEXT_ELEMENTS.contains(tagName(tag))) {
+                    appendIndent(out, ind, depth);
+                    out.append(tag).append('\n');
+                    String name = tagName(tag);
+                    int closeStart = indexOfIgnoreCase(xml, "</" + name, i);
+                    if (closeStart >= 0) {
+                        int closeEnd = findXmlTagEnd(xml, closeStart);
+                        if (closeEnd > 0) {
+                            // Raw content keeps its own whitespace; only outer
+                            // blank lines are trimmed.
+                            String inner = xml.substring(i, closeStart).trim();
+                            if (!inner.isEmpty()) out.append(inner).append('\n');
+                            appendIndent(out, ind, depth);
+                            out.append(xml, closeStart, closeEnd + 1).append('\n');
+                            i = closeEnd + 1;
+                        }
+                    }
+                } else if (html && HTML_VOID_ELEMENTS.contains(tagName(tag))) {
                     appendIndent(out, ind, depth);
                     out.append(tag).append('\n');
                 } else {
@@ -320,6 +387,26 @@ public final class CodeFormatter {
             }
         }
         return out.toString().trim();
+    }
+
+    /** Element name from an opening tag: {@code <br class="x">} -> {@code br}. */
+    private static String tagName(String tag) {
+        int start = 1;
+        int end = start;
+        while (end < tag.length()) {
+            char c = tag.charAt(end);
+            if (Character.isWhitespace(c) || c == '>' || c == '/') break;
+            end++;
+        }
+        return tag.substring(start, end).toLowerCase(Locale.ROOT);
+    }
+
+    private static int indexOfIgnoreCase(String haystack, String needle, int from) {
+        int max = haystack.length() - needle.length();
+        for (int i = Math.max(0, from); i <= max; i++) {
+            if (haystack.regionMatches(true, i, needle, 0, needle.length())) return i;
+        }
+        return -1;
     }
 
     public static String compressXml(String xml) {
@@ -371,6 +458,91 @@ public final class CodeFormatter {
                     i++;
                 }
             }
+        }
+        return out.toString().trim();
+    }
+
+    // ==========================================
+    // CSS Compressor
+    // ==========================================
+
+    /**
+     * Safe stylesheet minifier: drops comments, collapses whitespace runs and
+     * removes spaces around structural punctuation. String and url literals are
+     * copied verbatim, and spaces around {@code +} and {@code -} are kept so
+     * {@code calc()} expressions stay valid. Returns the input unchanged when it
+     * has no rule braces to minify.
+     */
+    public static String compressCss(String css) {
+        if (css == null || css.isEmpty()) return css;
+        if (css.indexOf('{') < 0) return css;
+        StringBuilder out = new StringBuilder(css.length());
+        boolean inString = false;
+        boolean escaped = false;
+        char quote = 0;
+        boolean pendingSpace = false;
+        boolean suppressSpace = false;
+        int i = 0;
+        int len = css.length();
+        while (i < len) {
+            char c = css.charAt(i);
+            if (inString) {
+                out.append(c);
+                if (escaped) {
+                    escaped = false;
+                } else if (c == '\\') {
+                    escaped = true;
+                } else if (c == quote) {
+                    inString = false;
+                }
+                i++;
+                continue;
+            }
+            if (c == '/' && i + 1 < len && css.charAt(i + 1) == '*') {
+                int end = css.indexOf("*/", i + 2);
+                i = end < 0 ? len : end + 2;
+                continue;
+            }
+            if (c == '"' || c == '\'') {
+                if (pendingSpace && !suppressSpace && out.length() > 0) out.append(' ');
+                pendingSpace = false;
+                suppressSpace = false;
+                inString = true;
+                quote = c;
+                out.append(c);
+                i++;
+                continue;
+            }
+            if (Character.isWhitespace(c)) {
+                pendingSpace = true;
+                i++;
+                continue;
+            }
+            if ("{}:;,>~".indexOf(c) >= 0) {
+                pendingSpace = false;
+                if (c == '}' && out.length() > 0 && out.charAt(out.length() - 1) == ';') {
+                    out.setLength(out.length() - 1);
+                }
+                out.append(c);
+                suppressSpace = true;
+                i++;
+                continue;
+            }
+            if (c == '+' || c == '-') {
+                // Keep one space on each side: calc() needs it and selectors
+                // read the same either way.
+                if (pendingSpace && !suppressSpace && out.length() > 0) out.append(' ');
+                pendingSpace = false;
+                suppressSpace = false;
+                out.append(c);
+                i++;
+                continue;
+            }
+            if (pendingSpace && !suppressSpace && out.length() > 0) out.append(' ');
+            pendingSpace = false;
+            suppressSpace = false;
+            out.append(c);
+            i++;
         }
         return out.toString().trim();
     }

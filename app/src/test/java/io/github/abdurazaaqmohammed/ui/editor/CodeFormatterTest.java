@@ -72,4 +72,35 @@ public class CodeFormatterTest {
         String formattedSmali = CodeFormatter.format(smali, "Foo.smali", "source.smali");
         assertTrue(formattedSmali.contains("    const/4 v0, 0x1"));
     }
+
+    @Test
+    public void htmlVoidElementsDoNotOpenIndentLevels() throws Exception {
+        String html = "<div>\n<br>\n<span>x</span>\n</div>";
+        String formatted = CodeFormatter.format(html, "index.html", "text.html.basic", "  ");
+        assertTrue(formatted, formatted.contains("  <br>\n  <span>x</span>"));
+        assertFalse(formatted, formatted.contains("    <span>x</span>"));
+    }
+
+    @Test
+    public void htmlRawTextContentIsKeptVerbatim() throws Exception {
+        String script = "if (a) {\n  b();\n}";
+        String html = "<body><script>\n" + script + "\n</script></body>";
+        String formatted = CodeFormatter.format(html, "index.html", "text.html.basic", "  ");
+        assertTrue(formatted, formatted.contains(script));
+    }
+
+    @Test
+    public void cssMinifierTightensStructureAndKeepsCalc() throws Exception {
+        String css = "/* header */\n.card {\n  color: red;\n  margin: 0  1px;\n}\n"
+                + ".wide { width: calc(100% - 10px); }\n";
+        String minified = CodeFormatter.compress(css, "style.css", "source.css");
+        assertEquals(".card{color:red;margin:0 1px}.wide{width:calc(100% - 10px)}", minified);
+    }
+
+    @Test
+    public void cssScopeDoesNotFallIntoJsonBranch() {
+        assertTrue(CodeFormatter.isCss("theme.css", null));
+        assertTrue(CodeFormatter.isCss(null, "source.scss"));
+        assertFalse(CodeFormatter.isJson("{ \"a\": 1 }", "style.css", "source.css"));
+    }
 }

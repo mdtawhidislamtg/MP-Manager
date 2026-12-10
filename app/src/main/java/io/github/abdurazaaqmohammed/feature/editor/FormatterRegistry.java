@@ -40,6 +40,7 @@ public final class FormatterRegistry {
         map.put("source.tsx", raw -> BraceFormatter.format(raw, INDENT_UNIT));
         map.put("source.c", raw -> BraceFormatter.format(raw, INDENT_UNIT));
         map.put("source.cpp", raw -> BraceFormatter.format(raw, INDENT_UNIT));
+        map.put("source.cs", raw -> BraceFormatter.format(raw, INDENT_UNIT));
         map.put("source.kotlin", raw -> BraceFormatter.format(raw, INDENT_UNIT));
         map.put("source.go", raw -> BraceFormatter.format(raw, INDENT_UNIT));
         map.put("source.rust", raw -> BraceFormatter.format(raw, INDENT_UNIT));
@@ -48,7 +49,7 @@ public final class FormatterRegistry {
         map.put("source.scss", raw -> BraceFormatter.format(raw, INDENT_UNIT));
         map.put("source.less", raw -> BraceFormatter.format(raw, INDENT_UNIT));
         map.put("text.xml", raw -> CodeFormatter.formatXml(raw, INDENT_UNIT));
-        map.put("text.html.basic", raw -> CodeFormatter.formatXml(raw, INDENT_UNIT));
+        map.put("text.html.basic", raw -> CodeFormatter.formatHtml(raw, INDENT_UNIT));
         return map;
     }
 

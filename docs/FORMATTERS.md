@@ -19,11 +19,12 @@ registry and a real re-indenter for brace-delimited languages.
 | --- | --- |
 | `source.smali` | `SmaliIndentFormatter` |
 | `source.json` | `CodeFormatter.formatJson` (4-space) |
-| `text.xml`, `text.html.basic` | `CodeFormatter.formatXml` (4-space) |
+| `text.xml` | `CodeFormatter.formatXml` (4-space) |
+| `text.html.basic` | `CodeFormatter.formatHtml` (4-space, void-element and raw-text aware) |
 | `source.java`, `source.kotlin` | `BraceFormatter` |
 | `source.js`, `source.jsx`, `source.ts`, `source.tsx` | `BraceFormatter` |
 | `source.c`, `source.cpp`, `source.cs`, `source.go`, `source.rust`, `source.swift` | `BraceFormatter` |
-| `source.css`, `source.scss`, `source.less` | `BraceFormatter` |
+| `source.css`, `source.scss`, `source.less` | `BraceFormatter`; minifier on the compress path |
 
 Unknown scopes return `null`; the editor keeps the document untouched.
 
@@ -51,13 +52,44 @@ Unknown scopes return `null`; the editor keeps the document untouched.
 - Known limit: a JavaScript regular-expression literal containing braces is
   scanned as code.
 
+## HTML formatting
+
+`CodeFormatter.formatHtml` reuses the XML streaming formatter with two HTML
+rules:
+
+- HTML void elements (`area, base, br, col, embed, hr, img, input, link, meta,
+  param, source, track, wbr`) are emitted on their own line without increasing
+  depth, so a following sibling is not pushed one level in.
+- The contents of `script`, `style`, `textarea` and `pre` are copied verbatim
+  between the opening and closing tag; their inner indentation and braces are
+  never rewritten. Outer blank lines are trimmed.
+- `isHtml` matches `.html`/`.htm` and HTML scopes; `format()` dispatches HTML
+  before the generic XML path so `.svg`/`.xml` still use plain `formatXml`.
+
+## CSS minification
+
+`CodeFormatter.compressCss` is the compress-path formatter for `.css`, `.scss`
+and `.less`:
+
+- Drops `/* ... */` comments and collapses whitespace runs.
+- Removes spaces around `{ } : ; , > ~` and the last `;` before `}`.
+- Copies strings verbatim (escaped quotes handled) and keeps one space around
+  `+`/`-` so `calc()` remains valid.
+- Returns the input unchanged when there is no `{` to minify.
+
+JavaScript/TypeScript minification is intentionally not attempted: doing it
+without a parser changes semantics. Python/Lua formatting stays absent for the
+same reason.
+
 ## Tests
 
 - `BraceFormatterTest` (12) — nested blocks, closer alignment, braces inside
   strings/chars, escaped quotes, line comments, multi-line block comments,
   multi-line template literals kept verbatim, blank lines, CRLF input, custom
   and blank indent units, idempotence, stray `}` safety.
-- `FormatterRegistryTest` (7) — every supported scope resolves, unknown scopes
+- `FormatterRegistryTest` (9) — every supported scope resolves, unknown scopes
   return null, `source.json` does not match the JS branch (substring trap),
   document routing for `.java` and `.json`, idempotence, unbalanced input
-  safety.
+  safety, `source.cs` resolution, HTML void-element path.
+- `CodeFormatterTest` additions — HTML void elements stay flat, script contents
+  verbatim, CSS minifier output, CSS scope kept out of the JSON branch.

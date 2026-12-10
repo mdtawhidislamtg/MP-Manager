@@ -24,10 +24,19 @@ public class FormatterRegistryTest {
         assertNotNull(FormatterRegistry.forScope("source.ts"));
         assertNotNull(FormatterRegistry.forScope("source.css"));
         assertNotNull(FormatterRegistry.forScope("source.c"));
+        assertNotNull(FormatterRegistry.forScope("source.cs"));
         assertNotNull(FormatterRegistry.forScope("source.rust"));
         assertNotNull(FormatterRegistry.forScope("text.xml"));
         assertNotNull(FormatterRegistry.forScope("text.html.basic"));
         assertTrue(FormatterRegistry.supports("source.java"));
+    }
+
+    @Test
+    public void htmlScopeUsesVoidElementAwareFormatter() {
+        String html = "<div>\n<br>\n<span>x</span>\n</div>";
+        String formatted = FormatterRegistry.forScope("text.html.basic").apply(html);
+        // The registry indents with SmaliIndentFormatter.INDENT_UNIT (4 spaces).
+        assertTrue(formatted, formatted.contains("    <br>\n    <span>x</span>"));
     }
 
     @Test
